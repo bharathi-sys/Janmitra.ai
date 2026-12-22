@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
@@ -52,6 +53,8 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX, include_in_schema=
 
 @app.get("/")
 async def root():
+    if frontend_index.is_file():
+        return FileResponse(frontend_index)
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
@@ -75,3 +78,20 @@ async def health_check():
             "llm_enabled": bool(settings.USE_LLM_CLASSIFICATION and settings.OPENAI_API_KEY),
         },
     }
+
+
+# Serve the production frontend when it has been built alongside the API.
+frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+frontend_index = frontend_dist / "index.html"
+if frontend_index.is_file():
+    app.mount("/assets", StaticFiles(directory=str(frontend_dist / "assets")), name="frontend-assets")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    async def favicon():
+        return FileResponse(frontend_dist / "favicon.svg")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def frontend_page(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        return FileResponse(frontend_index)

@@ -12,6 +12,21 @@ except ImportError:
     HAS_PGVECTOR = False
 
 
+if HAS_PGVECTOR:
+    class CompatibleVector(PG_VECTOR):
+        """Accept both text and decoded vectors from PostgreSQL drivers."""
+
+        def result_processor(self, dialect, coltype):
+            process_text = super().result_processor(dialect, coltype)
+
+            def process(value):
+                if value is None or not isinstance(value, str):
+                    return value
+                return process_text(value) if process_text else value
+
+            return process
+
+
 class GUID(TypeDecorator):
     """Platform-independent GUID/UUID type (PostgreSQL UUID or SQLite CHAR(36))."""
 
@@ -74,7 +89,7 @@ class EmbeddingVector(TypeDecorator):
 
     def load_dialect_impl(self, dialect):
         if dialect.name == "postgresql" and HAS_PGVECTOR and PG_VECTOR is not None:
-            return dialect.type_descriptor(PG_VECTOR(self.dim))
+            return dialect.type_descriptor(CompatibleVector(self.dim))
         return dialect.type_descriptor(JSON())
 
     def process_bind_param(self, value, dialect):
